@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+server.log
+*.txt
+*.json
+!requirements.txt
+!manifest.json
+!bookshelf.json
+test_*
+*_test*
+*_debug*
+*_out*

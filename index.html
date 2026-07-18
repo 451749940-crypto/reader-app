@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>阅读器</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<meta name="theme-color" content="#f5f0e8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="阅读器">
+<style>
+  :root {
+    --bg: #f5f0e8; --text: #333; --text-secondary: #999;
+    --input-bg: #fff; --input-border: #ddd; --btn-bg: #333;
+    --btn-text: #fff; --link: #1a6fb5; --nav-bg: #fff;
+    --card-bg: #fff; --accent: #4a90d9;
+  }
+  .dark {
+    --bg: #1a1a1a; --text: #ccc; --text-secondary: #888;
+    --input-bg: #2a2a2a; --input-border: #444; --btn-bg: #4a90d9;
+    --btn-text: #fff; --link: #6ab0f3; --nav-bg: #222;
+    --card-bg: #252525; --accent: #5a9de0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    background: var(--bg); color: var(--text);
+    display: flex; flex-direction: column;
+    transition: background .3s, color .3s;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Toolbar */
+  .toolbar {
+    display: flex; align-items: center; gap: 6px;
+    padding: 10px 12px; background: var(--input-bg);
+    border-bottom: 1px solid var(--input-border);
+    flex-shrink: 0; position: sticky; top: 0; z-index: 10;
+  }
+  .toolbar input {
+    flex: 1; min-width: 0; padding: 10px 12px;
+    border: 1px solid var(--input-border); border-radius: 8px;
+    font-size: 15px; background: var(--bg); color: var(--text); outline: none;
+  }
+  .toolbar input:focus { border-color: var(--accent); }
+  .toolbar button {
+    padding: 10px 12px; border: 1px solid var(--input-border);
+    border-radius: 8px; cursor: pointer; font-size: 15px;
+    white-space: nowrap; background: transparent; color: var(--text);
+  }
+  .toolbar button:active { opacity: .7; }
+  .btn-primary { background: var(--btn-bg) !important; color: var(--btn-text) !important; border: none !important; }
+  .btn-active { background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; }
+
+  /* Main area */
+  .main {
+    flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 16px; padding-bottom: 100px;
+  }
+
+  /* Reader view */
+  .content { max-width: 720px; margin: 0 auto; }
+  .content h1 { font-size: 1.5em; margin: 16px 0 24px; line-height: 1.5; text-align: center; }
+  .content .body {
+    font-size: var(--font-size, 18px); line-height: 2;
+    white-space: pre-wrap; word-break: break-word;
+    user-select: text; -webkit-user-select: text;
+  }
+  .content .body a { color: var(--link); }
+
+  /* Chapter nav */
+  .chapter-nav {
+    display: flex; gap: 12px; margin-top: 40px;
+    padding-top: 24px; border-top: 1px solid var(--input-border);
+  }
+  .chapter-nav button {
+    flex: 1; padding: 14px 16px; border: 1px solid var(--input-border);
+    border-radius: 10px; background: var(--nav-bg); color: var(--text);
+    font-size: 15px; cursor: pointer;
+  }
+  .chapter-nav button:hover:not(:disabled) { background: var(--btn-bg); color: var(--btn-text); }
+  .chapter-nav button:disabled { opacity: .3; cursor: default; }
+  .chapter-nav .btn-catalog { flex: 0 0 auto; padding: 14px 20px; font-size: 18px; }
+
+  /* Search results */
+  .result-list, .chapter-list { max-width: 720px; margin: 0 auto; }
+  .result-list h2, .chapter-list h2 {
+    font-size: 1.2em; margin: 4px 0 16px; text-align: center; color: var(--text-secondary);
+  }
+  .result-item {
+    display: block; padding: 14px 16px; margin-bottom: 8px;
+    background: var(--card-bg); border-radius: 10px;
+    border: 1px solid var(--input-border); cursor: pointer;
+    text-decoration: none; color: var(--text); transition: .15s;
+  }
+  .result-item:active { background: var(--input-border); }
+  .result-item .r-title { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+  .result-item .r-source { font-size: 11px; color: var(--accent); margin-bottom: 2px; }
+  .result-item .r-desc { font-size: 13px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .chapter-item {
+    display: flex; align-items: center; padding: 12px 16px;
+    border-bottom: 1px solid var(--input-border); cursor: pointer;
+    font-size: 15px;
+  }
+  .chapter-item:active { background: var(--input-border); }
+  .chapter-item .ch-num {
+    font-size: 12px; color: var(--text-secondary); margin-right: 10px;
+    min-width: 36px; text-align: right;
+  }
+
+  /* Back button */
+  .back-bar {
+    max-width: 720px; margin: 0 auto 12px;
+  }
+  .back-bar button {
+    background: transparent; border: none; color: var(--accent);
+    font-size: 15px; cursor: pointer; padding: 4px 0;
+  }
+
+  /* Status */
+  .status {
+    text-align: center; color: var(--text-secondary);
+    padding: 80px 20px; font-size: 15px;
+  }
+  .error { color: #c0392b !important; }
+  .dark .error { color: #e74c3c !important; }
+
+  /* Float nav */
+  .float-nav {
+    position: fixed; bottom: 0; left: 0; right: 0;
+    display: flex; gap: 16px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    background: var(--nav-bg); border-top: 1px solid var(--input-border);
+    z-index: 10; transform: translateY(100%); transition: transform .25s;
+  }
+  .float-nav.on { transform: translateY(0); }
+  .float-nav button {
+    flex: 1; padding: 12px; border: 1px solid var(--input-border);
+    border-radius: 8px; background: transparent; color: var(--text);
+    font-size: 15px; cursor: pointer;
+  }
+  .float-nav button:active { background: var(--btn-bg); color: var(--btn-text); }
+  .float-nav button:disabled { opacity: .3; }
+
+  /* Toast */
+  .toast {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    background: #333; color: #fff; padding: 8px 20px; border-radius: 20px;
+    font-size: 14px; z-index: 100; opacity: 0; transition: opacity .3s;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; }
+
+  .nav-label { font-size: 12px; color: var(--text-secondary); display: block; }
+
+  /* Download overlay */
+  .dl-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 200;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .dl-dialog {
+    background: var(--card-bg); border-radius: 14px; padding: 28px 32px;
+    text-align: center; max-width: 320px; width: 90%;
+    box-shadow: 0 8px 40px rgba(0,0,0,.25);
+  }
+  .dl-dialog .dl-title { font-size: 16px; font-weight: 600; margin-bottom: 12px; }
+  .dl-dialog .dl-progress { font-size: 14px; color: var(--text-secondary); margin-bottom: 16px; }
+  .dl-dialog .dl-bar {
+    height: 6px; background: var(--input-border); border-radius: 3px; overflow: hidden;
+  }
+  .dl-dialog .dl-bar-fill {
+    height: 100%; background: var(--accent); border-radius: 3px;
+    transition: width .2s; width: 0%;
+  }
+  .dl-dialog .dl-cancel {
+    margin-top: 16px; padding: 8px 24px; border: 1px solid var(--input-border);
+    border-radius: 8px; background: transparent; color: var(--text); font-size: 14px; cursor: pointer;
+  }
+  .btn-download {
+    background: var(--accent) !important; color: #fff !important;
+    border: none !important; margin-left: auto;
+  }
+
+  /* Bookshelf */
+  .shelf-list { max-width: 720px; margin: 0 auto; }
+  .shelf-list h2 { font-size: 1.2em; margin: 4px 0 16px; text-align: center; color: var(--text-secondary); }
+  .shelf-item {
+    display: flex; align-items: center; padding: 14px 16px; margin-bottom: 8px;
+    background: var(--card-bg); border-radius: 10px;
+    border: 1px solid var(--input-border); cursor: pointer;
+  }
+  .shelf-item:active { background: var(--input-border); }
+  .shelf-item .s-info { flex: 1; min-width: 0; }
+  .shelf-item .s-title { font-size: 16px; font-weight: 600; }
+  .shelf-item .s-chapter { font-size: 13px; color: var(--text-secondary); margin-top: 4px; }
+  .shelf-item .s-del {
+    background: transparent; border: none; color: var(--text-secondary);
+    font-size: 18px; cursor: pointer; padding: 6px 10px; line-height: 1;
+  }
+  .shelf-item .s-del:active { color: #c0392b; }
+  .shelf-empty { text-align: center; color: var(--text-secondary); padding: 80px 20px; font-size: 15px; }
+</style>
+</head>
+<body>
+
+<div class="toolbar" id="toolbar">
+  <button id="modeBtn" title="切换搜索/网址模式">🔍</button>
+  <input id="urlInput" type="text" placeholder="粘贴网页链接…" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+  <button class="btn-primary" id="actionBtn">获取</button>
+  <button id="proxyBtn" title="切换代理">⚡</button>
+  <button id="shelfBtn" title="书架">📚</button>
+  <button id="themeBtn" title="暗色模式">🌓</button>
+</div>
+
+<div class="main" id="main">
+  <div id="view">
+    <div class="status" id="status">在上方输入链接点「获取」，或点 🔍 搜索小说</div>
+  </div>
+</div>
+
+<div class="float-nav" id="floatNav">
+  <button id="floatPrev" disabled>← 上一章</button>
+  <button id="floatNext" disabled>下一章 →</button>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+
+const $ = s => document.querySelector(s);
+const urlInput = $("#urlInput");
+const main = $("#main");
+const view = $("#view");
+const floatNav = $("#floatNav");
+const floatPrev = $("#floatPrev");
+const floatNext = $("#floatNext");
+const toast = $("#toast");
+const actionBtn = $("#actionBtn");
+const modeBtn = $("#modeBtn");
+const shelfBtn = $("#shelfBtn");
+
+// ============ State ============
+let fontSize = 18;
+let chapterData = {};
+let chapterHistory = [];
+let loading = false;
+let prefetchCache = {};  // url -> { title, text, prev_url, next_url }
+let searchMode = false;   // false=URL mode, true=Search mode
+let viewStack = [];       // for back navigation
+let currentBook = null;   // { title, bookUrl, catalogUrl } — set when entering catalog/chapter
+
+// ============ Proxies ============
+const PROXIES = [
+  { name: "本地后端", url: u => `/fetch?url=${encodeURIComponent(u)}`, type: "backend" },
+  { name: "corsproxy.io", url: u => `https://corsproxy.io/?${encodeURIComponent(u)}` },
+  { name: "allorigins", url: u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}` },
+  { name: "codetabs", url: u => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}` },
+  { name: "cors.sh", url: u => `https://proxy.cors.sh/${u}` },
+];
+let proxyIdx = parseInt(localStorage.getItem("reader_proxy") || "0", 10) || 0;
+
+// ============ Modes ============
+function setMode(search) {
+  searchMode = search;
+  if (search) {
+    urlInput.placeholder = "输入小说名搜索…";
+    actionBtn.textContent = "搜索";
+    modeBtn.classList.add("btn-active");
+    loadBrowse();
+  } else {
+    urlInput.placeholder = "粘贴网页链接…";
+    actionBtn.textContent = "获取";
+    modeBtn.classList.remove("btn-active");
+  }
+  urlInput.value = "";
+  urlInput.focus();
+}
+
+async function loadBrowse() {
+  view.innerHTML = '<div class="status">加载推荐中…</div>';
+  try {
+    const resp = await fetch("/browse");
+    const data = await resp.json();
+    if (data.results && data.results.length) {
+      renderBrowse(data.results);
+    }
+  } catch (_) {}
+}
+
+function renderBrowse(novels) {
+  floatNav.classList.remove("on");
+  const items = novels.slice(0, 50).map(r => `
+    <div class="result-item" data-url="${r.url.replace(/"/g,'&quot;')}">
+      <div class="r-title">${r.title}</div>
+    </div>`).join("");
+  view.innerHTML = `<div class="result-list"><h2>883zw 热门推荐</h2>${items}</div>`;
+  view.querySelectorAll(".result-item").forEach(el => {
+    el.addEventListener("click", () => loadCatalog(el.dataset.url, el.querySelector(".r-title")?.textContent || ""));
+  });
+}
+
+modeBtn.addEventListener("click", () => setMode(!searchMode));
+
+// ============ Content extraction (browser-side fallback) ============
+const NOISE_SEL = ["script","style","nav","iframe","noscript","link","meta","svg","img","button","input","select","textarea","form","canvas","video","audio","[role='navigation']","[role='banner']","[role='contentinfo']"];
+const AD_SEL = [".sidebar",".nav",".footer",".header",".advertisement",".ad",".comment",".share",".related",".recommend",".hot",".menu",".catalog",".breadcrumb",".copyright",".bottom",".topbar",".banner",".popup"];
+const CONTENT_SEL = ["article","main",'[role="main"]',"#content","#article","#chapter","#text","#booktext","#chaptercontent","#read-content","#contents","#htmlContent","#txtContent","#nr1","#BookText","#cp_content",".content",".article",".chapter",".post",".entry",".book-content",".chapter-content",".read-content",".showtxt","#contentbox"];
+
+function extractContent(html, url) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  if (!doc.body || !doc.body.textContent.trim()) return { title:"", text:"", error:"页面内容为空" };
+  NOISE_SEL.forEach(s => { try { doc.querySelectorAll(s).forEach(e => e.remove()); } catch(_){} });
+  AD_SEL.forEach(s => { try { doc.querySelectorAll(s).forEach(e => e.remove()); } catch(_){} });
+  let title = "";
+  const tt = doc.querySelector("title");
+  if (tt) title = tt.textContent.replace(/\s+/g," ").replace(/[-_|—–].*$/,"").trim();
+  const h1 = doc.querySelector("h1");
+  if (h1 && (!title || title.length < 3)) title = h1.textContent.replace(/\s+/g," ").trim();
+  let container = null;
+  for (const sel of CONTENT_SEL) {
+    try { const el = doc.querySelector(sel); if (el && el.textContent.trim().length > 80) { container = el; break; } } catch(_) {}
+  }
+  if (!container) {
+    let best = null, max = 0;
+    doc.querySelectorAll("div,section,article,td,main").forEach(el => {
+      const n = el.textContent.trim().length;
+      if (n > max && n > 200) { max = n; best = el; }
+    });
+    container = best;
+  }
+  if (!container) container = doc.body;
+  let text = (container.innerText || container.textContent || "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  return { title: title || "无标题", text, error: null };
+}
+
+const NEXT_RX = /下一章|下一节|下一頁|下一[页頁回]|后一章|next|→|▶|»|›/i;
+const PREV_RX = /上一章|上一节|上一頁|上一[页頁回]|前一章|prev|←|◀|«|‹/i;
+function findChapterLinks(html, currentUrl) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  let prevUrl = null, nextUrl = null, nextScore = -1, prevScore = -1;
+  doc.querySelectorAll("a[href]").forEach(a => {
+    const href = (a.getAttribute("href")||"").trim();
+    if (!href || href==="#" || href.startsWith("javascript:")) return;
+    const text = (a.textContent||"").trim();
+    const cls = (a.className||"") + " " + (a.id||"");
+    let score = 0;
+    if (NEXT_RX.test(text)) score = text.length <= 8 ? 3 : 2;
+    else if (PREV_RX.test(text)) score = text.length <= 8 ? 3 : 2;
+    if (/next/i.test(cls)) score = Math.max(score, 1);
+    if (/prev/i.test(cls)) score = Math.max(score, 1);
+    if (score <= 0) return;
+    const full = new URL(href, currentUrl).href;
+    if (full === currentUrl) return;
+    if (NEXT_RX.test(text) || /next/i.test(cls)) { if (score > nextScore) { nextScore = score; nextUrl = full; } }
+    else if (PREV_RX.test(text) || /prev/i.test(cls)) { if (score > prevScore) { prevScore = score; prevUrl = full; } }
+  });
+  return { prevUrl, nextUrl };
+}
+
+// ============ Fetch ============
+async function fetchWithRetry(url) {
+  const errors = [];
+  // Always try local backend first (fastest), then user-preferred proxy, then others
+  const order = [0, proxyIdx, ...PROXIES.map((_,i)=>i).filter(i=>i!==0 && i!==proxyIdx)];
+  const seen = new Set();
+  const deduped = order.filter(i => { const ok = !seen.has(i); seen.add(i); return ok; });
+  for (const idx of deduped) {
+    try {
+      const proxy = PROXIES[idx];
+      let resp, text;
+      if (proxy.type === "backend") {
+        resp = await fetch("/fetch", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({url}) });
+        if (!resp.ok) { errors.push(`${proxy.name}: ${resp.status}`); continue; }
+        const data = await resp.json();
+        if (data.error) { errors.push(`${proxy.name}: ${data.error}`); continue; }
+        return { html: null, backendData: data };
+      } else {
+        resp = await fetch(proxy.url(url));
+        if (!resp.ok) { errors.push(`${proxy.name}: ${resp.status}`); continue; }
+        text = await resp.text();
+      }
+      if (!text || text.length < 100) { errors.push(`${proxy.name}: empty`); continue; }
+      if (idx !== proxyIdx) { proxyIdx = idx; localStorage.setItem("reader_proxy", String(idx)); }
+      try { const j = JSON.parse(text); if (j.contents) text=j.contents; else if (j.data) text=j.data; else if (j.html) text=j.html; } catch(_) {}
+      return { html: text, backendData: null };
+    } catch (err) { errors.push(`${PROXIES[idx].name}: ${err.message}`); }
+  }
+  throw new Error(errors.join(" | "));
+}
+
+async function fetchChapter(url, pushHistory = true) {
+  if (loading) return;
+  loading = true;
+  showStatus("正在加载…");
+  updateNavButtons(true);
+  try {
+    const fetched = await fetchWithRetry(url);
+    let result;
+    if (fetched.backendData) {
+      result = { title: fetched.backendData.title, text: fetched.backendData.text, url: fetched.backendData.url, prev_url: fetched.backendData.prev_url, next_url: fetched.backendData.next_url };
+    } else {
+      const html = fetched.html;
+      result = extractContent(html, url);
+      if (result.error) { showStatus(result.error, true); return; }
+      result.url = url;
+      const nav = findChapterLinks(html, url);
+      result.prev_url = nav.prevUrl;
+      result.next_url = nav.nextUrl;
+    }
+    renderChapter(result, pushHistory);
+    prefetchNext();
+  } catch (err) { showStatus(`网络错误：${err.message}`, true); }
+  finally { loading = false; updateNavButtons(); }
+}
+
+async function prefetchNext() {
+  const nextUrl = chapterData.next_url;
+  if (!nextUrl || prefetchCache[nextUrl]) return;
+  try {
+    const fetched = await fetchWithRetry(nextUrl);
+    let result;
+    if (fetched.backendData) {
+      result = { title: fetched.backendData.title, text: fetched.backendData.text, url: fetched.backendData.url, prev_url: fetched.backendData.prev_url, next_url: fetched.backendData.next_url };
+    } else {
+      const html = fetched.html;
+      result = extractContent(html, nextUrl);
+      if (result.error) return;
+      result.url = nextUrl;
+      const nav = findChapterLinks(html, nextUrl);
+      result.prev_url = nav.prevUrl;
+      result.next_url = nav.nextUrl;
+    }
+    prefetchCache[nextUrl] = result;
+  } catch (_) {}
+}
+
+// ============ Search ============
+async function doSearch() {
+  const q = urlInput.value.trim();
+  if (!q || loading) return;
+  loading = true;
+  view.innerHTML = '<div class="status">搜索中…</div>';
+  try {
+    const resp = await fetch(`/search?q=${encodeURIComponent(q)}`);
+    const data = await resp.json();
+    if (data.error) { view.innerHTML = `<div class="status error">${data.error}</div>`; return; }
+    if (!data.results.length) { view.innerHTML = '<div class="status">没有找到结果，请尝试其他关键词</div>'; return; }
+    viewStack = [];
+    renderSearchResults(data.results);
+  } catch (err) { view.innerHTML = `<div class="status error">搜索失败：${err.message}</div>`; }
+  finally { loading = false; }
+}
+
+function renderSearchResults(results) {
+  floatNav.classList.remove("on");
+  const items = results.map(r => {
+    let domain = "";
+    try { const u = new URL(r.url); domain = u.hostname; } catch(e) {}
+    return `
+    <div class="result-item" data-url="${r.url.replace(/"/g,'&quot;')}">
+      <div class="r-title">${r.title}</div>
+      ${domain ? `<div class="r-source">${domain}</div>` : ""}
+      ${r.snippet ? `<div class="r-desc">${r.snippet}</div>` : ""}
+    </div>`;
+  }).join("");
+  view.innerHTML = `<div class="result-list"><h2>搜索结果</h2>${items}</div>`;
+  main.scrollTop = 0;
+  view.querySelectorAll(".result-item").forEach(el => {
+    el.addEventListener("click", () => loadCatalog(el.dataset.url, results.find(r => r.url === el.dataset.url)?.title || ""));
+  });
+}
+
+// ============ Catalog ============
+async function loadCatalog(bookUrl, bookTitle) {
+  viewStack.push({ type: "search" });
+  view.innerHTML = '<div class="status">加载目录中…</div>';
+  try {
+    const resp = await fetch(`/catalog?url=${encodeURIComponent(bookUrl)}`);
+    const data = await resp.json();
+    if (data.error) { view.innerHTML = `<div class="status error">${data.error}</div>`; return; }
+    if (!data.chapters.length) { view.innerHTML = '<div class="status">未找到章节目录</div>'; return; }
+    renderCatalog(data, bookUrl);
+  } catch (err) { view.innerHTML = `<div class="status error">加载失败：${err.message}</div>`; }
+}
+
+function renderCatalog(data, bookUrl) {
+  floatNav.classList.remove("on");
+  const items = data.chapters.map((ch, i) => `
+    <div class="chapter-item" data-url="${ch.url.replace(/"/g,'&quot;')}">
+      <span class="ch-num">${i+1}</span>${ch.title}
+    </div>`).join("");
+  view.innerHTML = `
+    <div class="back-bar">
+      <button id="backBtn">← 返回搜索结果</button>
+      <button id="downloadBtn" class="btn-download">⬇ 下载全文</button>
+    </div>
+    <div class="chapter-list"><h2>${data.title}</h2>${items}</div>`;
+  main.scrollTop = 0;
+  currentBook = { title: data.title, bookUrl, catalogUrl: bookUrl };
+  $("#backBtn").addEventListener("click", restoreView);
+  $("#downloadBtn").addEventListener("click", () => startDownload(bookUrl, data.title));
+  view.querySelectorAll(".chapter-item").forEach(el => {
+    el.addEventListener("click", () => {
+      const url = el.dataset.url;
+      viewStack.push({ type: "catalog", bookUrl, bookTitle: data.title });
+      currentBook = { title: data.title, bookUrl, catalogUrl: bookUrl };
+      chapterHistory = [];
+      chapterData = {};
+      urlInput.value = url;
+      fetchChapter(url);
+    });
+  });
+}
+
+// ============ Reading view ============
+function renderChapter(data, pushHistory = true) {
+  if (pushHistory && chapterData.url) {
+    chapterHistory.push({ url: chapterData.url, title: chapterData.title, scrollPos: main.scrollTop });
+    if (chapterHistory.length > 60) chapterHistory.shift();
+  }
+  chapterData = data;
+  urlInput.value = data.url;
+  const safeText = data.text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/(https?:\/\/\S+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>');
+  const titleHtml = data.title ? `<h1>${data.title}</h1>` : "";
+  const hasPrev = data.prev_url || chapterHistory.length > 0;
+  const hasNext = !!data.next_url;
+  view.innerHTML = `
+    <div class="content">${titleHtml}<div class="body">${safeText}</div>
+    <div class="chapter-nav">
+      <button id="btnPrev" ${hasPrev?"":"disabled"}>◀ 上一章</button>
+      <button id="btnCatalog" class="btn-catalog" title="目录">☰</button>
+      <button id="btnNext" ${hasNext?"":"disabled"}>下一章 ▶</button>
+    </div></div>`;
+  main.scrollTop = 0;
+  floatNav.classList.remove("on");
+  const bp = view.querySelector("#btnPrev"); if (bp) bp.addEventListener("click", goPrev);
+  const bn = view.querySelector("#btnNext"); if (bn) bn.addEventListener("click", goNext);
+  const bc = view.querySelector("#btnCatalog"); if (bc) bc.addEventListener("click", goCatalog);
+  updateNavButtons();
+  saveToBookshelf(data);
+}
+
+function showStatus(msg, isError = false) {
+  view.innerHTML = `<div class="status${isError?" error":""}">${msg}</div>`;
+}
+
+function restoreView() {
+  if (viewStack.length === 0) { setMode(false); return; }
+  const prev = viewStack.pop();
+  if (prev.type === "search") {
+    loading = true;
+    fetch(`/search?q=${encodeURIComponent(urlInput.value.trim())}`)
+      .then(r => r.json())
+      .then(data => { if (data.results) renderSearchResults(data.results); })
+      .catch(() => showStatus("无法恢复搜索结果", true))
+      .finally(() => { loading = false; });
+  }
+}
+
+// ============ Download ============
+let downloadAbort = null;
+
+function startDownload(bookUrl, bookTitle) {
+  // Show overlay
+  const overlay = document.createElement("div");
+  overlay.className = "dl-overlay";
+  overlay.id = "dlOverlay";
+  overlay.innerHTML = `
+    <div class="dl-dialog">
+      <div class="dl-title">下载中：${bookTitle}</div>
+      <div class="dl-progress" id="dlProgress">准备中…</div>
+      <div class="dl-bar"><div class="dl-bar-fill" id="dlBarFill"></div></div>
+      <button class="dl-cancel" id="dlCancel">取消</button>
+    </div>`;
+  document.body.appendChild(overlay);
+
+  const progressEl = $("#dlProgress");
+  const barEl = $("#dlBarFill");
+  let aborted = false;
+
+  $("#dlCancel").addEventListener("click", () => {
+    aborted = true;
+    if (downloadAbort) { downloadAbort.abort(); downloadAbort = null; }
+    overlay.remove();
+  });
+
+  const controller = new AbortController();
+  downloadAbort = controller;
+
+  fetch(`/download?url=${encodeURIComponent(bookUrl)}`, { signal: controller.signal })
+    .then(resp => {
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      function pump() {
+        return reader.read().then(({ done, value }) => {
+          if (done) { console.log("Download stream ended"); return; }
+          buffer += decoder.decode(value, { stream: true });
+          // Process SSE events
+          const lines = buffer.split("\n");
+          buffer = lines.pop(); // keep incomplete line in buffer
+          for (const line of lines) {
+            if (line.startsWith("data: ")) {
+              try {
+                const data = JSON.parse(line.slice(6));
+                if (data.done) {
+                  // Download complete
+                  const blob = new Blob([data.text], { type: "text/plain;charset=utf-8" });
+                  const a = document.createElement("a");
+                  a.href = URL.createObjectURL(blob);
+                  a.download = (data.title || bookTitle || "novel") + ".txt";
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  URL.revokeObjectURL(a.href);
+                  overlay.remove();
+                  showToast("下载完成！");
+                } else if (data.progress) {
+                  const pct = Math.round(data.progress / data.total * 100);
+                  progressEl.textContent = `${data.progress} / ${data.total} (${pct}%)`;
+                  barEl.style.width = pct + "%";
+                }
+              } catch (e) { /* ignore parse errors */ }
+            }
+          }
+          return pump();
+        });
+      }
+      return pump();
+    })
+    .catch(err => {
+      if (err.name !== "AbortError") {
+        progressEl.textContent = "下载失败";
+        progressEl.style.color = "#c0392b";
+        showToast("下载失败：" + err.message);
+      }
+      overlay.remove();
+    })
+    .finally(() => { downloadAbort = null; });
+}
+
+// ============ Navigation ============
+function goNext() {
+  if (loading || !chapterData.next_url) return;
+  const cached = prefetchCache[chapterData.next_url];
+  if (cached) {
+    delete prefetchCache[chapterData.next_url];
+    renderChapter(cached);
+    prefetchNext();
+    return;
+  }
+  fetchChapter(chapterData.next_url);
+}
+function goPrev() { if (loading || chapterHistory.length === 0) return; const prev = chapterHistory.pop(); fetchChapter(prev.url, false); }
+function goCatalog() {
+  for (let i = viewStack.length - 1; i >= 0; i--) {
+    if (viewStack[i].type === "catalog") {
+      const { bookUrl, bookTitle } = viewStack[i];
+      viewStack.length = i; // discard entries after catalog
+      loadCatalog(bookUrl, bookTitle || "");
+      return;
+    }
+  }
+  // Fallback: restore last view
+  restoreView();
+}
+floatPrev.addEventListener("click", goPrev);
+floatNext.addEventListener("click", goNext);
+
+main.addEventListener("scroll", () => {
+  const nearEnd = main.scrollTop + main.clientHeight > main.scrollHeight - 400;
+  floatNav.classList.toggle("on", nearEnd && !!chapterData.next_url && !!chapterData.url);
+});
+
+function updateNavButtons(disabled = false) {
+  floatPrev.disabled = disabled || loading || chapterHistory.length === 0;
+  floatNext.disabled = disabled || loading || !chapterData.next_url;
+}
+
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  if (e.key === "ArrowRight" || e.key === "j" || e.key === "J") { e.preventDefault(); goNext(); }
+  else if (e.key === "ArrowLeft" || e.key === "k" || e.key === "K") { e.preventDefault(); goPrev(); }
+});
+
+let touchX = 0, touchY = 0;
+main.addEventListener("touchstart", e => { touchX = e.touches[0].clientX; touchY = e.touches[0].clientY; }, {passive:true});
+main.addEventListener("touchend", e => {
+  const dx = e.changedTouches[0].clientX - touchX;
+  const dy = e.changedTouches[0].clientY - touchY;
+  if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx)) return;
+  if (dx < -50) goNext(); else if (dx > 50) goPrev();
+});
+
+// ============ Action button ============
+actionBtn.addEventListener("click", () => {
+  const val = urlInput.value.trim();
+  if (!val) return;
+  if (searchMode) { doSearch(); }
+  else { chapterHistory = []; chapterData = {}; fetchChapter(val); }
+});
+urlInput.addEventListener("keydown", e => {
+  if (e.key === "Enter") { actionBtn.click(); }
+});
+
+// ============ UI helpers ============
+$("#proxyBtn").addEventListener("click", () => {
+  proxyIdx = (proxyIdx + 1) % PROXIES.length;
+  localStorage.setItem("reader_proxy", String(proxyIdx));
+  showToast(`代理：${PROXIES[proxyIdx].name}`);
+});
+
+const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
+if (mqDark.matches) document.documentElement.classList.add("dark");
+$("#themeBtn").addEventListener("click", () => document.documentElement.classList.toggle("dark"));
+
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  if (e.key === "=" || e.key === "+") { e.preventDefault(); fontSize = Math.min(fontSize+1, 30); updateFont(); showToast(`字号：${fontSize}px`); }
+  else if (e.key === "-") { e.preventDefault(); fontSize = Math.max(fontSize-1, 12); updateFont(); showToast(`字号：${fontSize}px`); }
+});
+function updateFont() { document.body.style.setProperty("--font-size", fontSize+"px"); }
+
+function showToast(msg) {
+  toast.textContent = msg; toast.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => toast.classList.remove("show"), 1500);
+}
+
+// ============ Bookshelf ============
+
+async function saveToBookshelf(chData) {
+  if (!currentBook || !currentBook.bookUrl || !chData.url) return;
+  try {
+    await fetch("/bookshelf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: currentBook.title || "",
+        bookUrl: currentBook.bookUrl,
+        catalogUrl: currentBook.catalogUrl || currentBook.bookUrl,
+        chapterTitle: chData.title || "",
+        chapterUrl: chData.url,
+      }),
+    });
+  } catch (_) {}
+}
+
+async function loadBookshelf() {
+  floatNav.classList.remove("on");
+  view.innerHTML = '<div class="shelf-list"><h2>书架</h2><div class="shelf-empty">加载中…</div></div>';
+  try {
+    const resp = await fetch("/bookshelf");
+    const books = await resp.json();
+    if (!books.length) {
+      view.innerHTML = '<div class="shelf-list"><h2>书架</h2><div class="shelf-empty">书架是空的，去搜索小说并开始阅读吧</div></div>';
+      return;
+    }
+    renderShelf(books);
+  } catch (_) {
+    view.innerHTML = '<div class="shelf-list"><h2>书架</h2><div class="shelf-empty">加载失败</div></div>';
+  }
+}
+
+function renderShelf(books) {
+  const items = books.map(b => `
+    <div class="shelf-item" data-book="${b.bookUrl.replace(/"/g,'&quot;')}" data-chapter="${(b.chapterUrl||'').replace(/"/g,'&quot;')}" data-catalog="${(b.catalogUrl||b.bookUrl).replace(/"/g,'&quot;')}" data-title="${b.title.replace(/"/g,'&quot;')}">
+      <div class="s-info">
+        <div class="s-title">${b.title}</div>
+        <div class="s-chapter">读到：${b.chapterTitle || '未开始'}</div>
+      </div>
+      <button class="s-del" data-del="${b.bookUrl.replace(/"/g,'&quot;')}">✕</button>
+    </div>`).join("");
+  view.innerHTML = `<div class="shelf-list"><h2>书架 (${books.length})</h2>${items}</div>`;
+  main.scrollTop = 0;
+
+  // Click novel → restore catalog context and jump to chapter
+  view.querySelectorAll(".shelf-item").forEach(el => {
+    el.addEventListener("click", (e) => {
+      if (e.target.closest(".s-del")) return;
+      const chapterUrl = el.dataset.chapter;
+      const catalogUrl = el.dataset.catalog;
+      const title = el.dataset.title;
+      const bookUrl = el.dataset.book;
+      currentBook = { title, bookUrl, catalogUrl };
+      viewStack = [{ type: "catalog", bookUrl: catalogUrl, bookTitle: title }];
+      chapterHistory = [];
+      chapterData = {};
+      urlInput.value = chapterUrl || catalogUrl;
+      if (chapterUrl) {
+        fetchChapter(chapterUrl);
+      } else {
+        loadCatalog(catalogUrl, title);
+      }
+    });
+  });
+
+  // Delete button
+  view.querySelectorAll(".s-del").forEach(btn => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const url = btn.dataset.del;
+      try {
+        await fetch(`/bookshelf?url=${encodeURIComponent(url)}`, { method: "DELETE" });
+        loadBookshelf();
+      } catch (_) {}
+    });
+  });
+}
+
+shelfBtn.addEventListener("click", loadBookshelf);
+
+// ============ PWA ============
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(()=>{}); });
+}
+
+updateFont();
+</script>
+</body>
+</html>
